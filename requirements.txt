@@ -1,0 +1,2 @@
+# No external packages are needed: the project uses only the Python 3.8+ standard library.
+# Run the tests with:  python -m unittest discover -s tests -v

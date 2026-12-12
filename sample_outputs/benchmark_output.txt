@@ -1,0 +1,19 @@
+--- 'bad' NFAs: n+1 states, 2^n DFA states (both exponential) ---
+nth_from_end(4)        NFA=  5 DFA=   16 SC=    0.09ms QSC=    0.25ms repairs=   23 impact= 0.72 gain= -0.63
+nth_from_end(6)        NFA=  7 DFA=   64 SC=    0.23ms QSC=    1.92ms repairs=   95 impact= 0.74 gain= -0.88
+nth_from_end(8)        NFA=  9 DFA=  256 SC=    1.05ms QSC=   24.75ms repairs=  383 impact= 0.75 gain= -0.96
+nth_from_end(10)       NFA= 11 DFA= 1024 SC=    5.37ms QSC=  406.98ms repairs= 1535 impact= 0.75 gain= -0.99
+
+--- random NFAs (seed fixed, 30 states, no epsilon) ---
+branching=1.05         NFA= 30 DFA=  177 SC=    1.42ms QSC=   20.22ms repairs=  337 impact= 0.96 gain= -0.93
+branching=1.2          NFA= 30 DFA=  137 SC=    1.18ms QSC=   14.26ms repairs=  265 impact= 0.97 gain= -0.92
+branching=1.5          NFA= 30 DFA=  108 SC=    1.24ms QSC=   11.85ms repairs=  213 impact= 1.00 gain= -0.90
+branching=2.0          NFA= 30 DFA=   24 SC=    0.33ms QSC=    1.44ms repairs=   47 impact= 1.00 gain= -0.77
+
+--- mostly deterministic NFA: one singularity (QSC's favourable case) ---
+chain n=200            NFA=201 DFA=  203 SC=    0.30ms QSC=    0.51ms repairs=    3 impact= 0.01 gain= -0.41
+chain n=2000           NFA=2001 DFA= 2003 SC=    3.78ms QSC=    6.40ms repairs=    3 impact= 0.00 gain= -0.41
+
+--- random NFAs with epsilon-moves (30 states) ---
+eps_density=0.1        NFA= 30 DFA=   48 SC=    0.45ms QSC=    2.98ms repairs=   90 impact= 0.95 gain= -0.85
+eps_density=0.3        NFA= 30 DFA=   21 SC=    0.24ms QSC=    1.29ms repairs=   36 impact= 0.90 gain= -0.81

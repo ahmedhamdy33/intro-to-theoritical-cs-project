@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>Quick Subset Construction: step by step</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { font-family: "Segoe UI", Tahoma, Arial, sans-serif; margin: 0; background: #f4f7fa; color: #1b2a41; }
+  header { background: #1b2a41; color: #fff; padding: 14px 24px; }
+  header h1 { margin: 0; font-size: 20px; }
+  header p { margin: 4px 0 0; font-size: 13px; color: #c9d6e6; }
+  main { max-width: 980px; margin: 16px auto; padding: 0 16px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+  select, button, input { font-size: 15px; padding: 6px 12px; border-radius: 6px; border: 1px solid #9fb1c6; background: #fff; }
+  button { cursor: pointer; background: #0e7c86; color: #fff; border: none; }
+  button:disabled { background: #a9b8c6; cursor: default; }
+  #desc { background: #fff; border-radius: 8px; padding: 12px 16px; font-size: 16px; line-height: 1.7; min-height: 60px; box-shadow: 0 1px 3px #0002; }
+  #stage { background: #fff; border-radius: 8px; margin-top: 10px; box-shadow: 0 1px 3px #0002; overflow-x: auto; }
+  svg { display: block; direction: ltr; }
+  .legend { font-size: 14px; margin: 10px 0; display: flex; flex-wrap: wrap; gap: 14px; }
+  .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-left: 6px; vertical-align: middle; }
+  #test { margin-top: 12px; background: #fff; padding: 12px 16px; border-radius: 8px; box-shadow: 0 1px 3px #0002; }
+  #result { margin-top: 8px; font-size: 15px; direction: ltr; text-align: left; }
+  code { background: #eaf0f6; padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Quick Subset Construction: تحويل NFA إلى DFA خطوة بخطوة</h1>
+  <p>CS311 · Ahmed Hamdy Mohammed · ID 24030277 · Dusi &amp; Lamperti, 2023 · DOI 10.1002/spe.3246</p>
+</header>
+<main>
+  <div class="bar">
+    <label>اختار NFA:
+      <select id="example"></select>
+    </label>
+    <button id="prev">← السابق</button>
+    <button id="next">التالي →</button>
+    <button id="play">تشغيل تلقائي</button>
+    <span id="counter"></span>
+  </div>
+
+  <div id="desc"></div>
+  <div id="stage"><svg id="svg"></svg></div>
+
+  <div class="legend">
+    <span><span class="dot" style="background:#d1495b"></span>singularity (محتاجة إصلاح)</span>
+    <span><span class="dot" style="background:#2e9e6b"></span>الـ transition اللي اتصلّحت دلوقتي</span>
+    <span><span class="dot" style="background:#f2a541"></span>state جديدة اتعملت</span>
+    <span><span class="dot" style="background:#1b2a41"></span>start</span>
+    <span>⭕⭕ دايرة مزدوجة = accepting</span>
+  </div>
+
+  <div id="test">
+    جرّب كلمة (على الـ NFA الأصلي وعلى الـ DFA الناتج):
+    <input id="word" size="14" placeholder="مثلاً 0101" dir="ltr">
+    <button id="run">اختبر</button>
+    <div id="result"></div>
+  </div>
+</main>
+
+<script>
+// An NFA: start state, accepting states, and delta { "state,symbol": [targets] }.
+const EXAMPLES = {
+  "ends in 01 (Lecture 03)": { start: "q0", acc: ["q2"], alpha: ["0", "1"],
+    delta: { "q0,0": ["q0", "q1"], "q0,1": ["q0"], "q1,1": ["q2"] },
+    note: "كل الكلمات على {0,1} اللي بتنتهي بـ 01. الناتج المفروض 3 states: {q0} و{q0,q1} و{q0,q2}." },
+  "contains 01": { start: "p0", acc: ["p2"], alpha: ["0", "1"],
+    delta: { "p0,0": ["p0", "p1"], "p0,1": ["p0"], "p1,1": ["p2"], "p2,0": ["p2"], "p2,1": ["p2"] },
+    note: "كل الكلمات اللي فيها 01 في أي مكان." },
+  "3rd symbol from the end is 1": { start: "q0", acc: ["q3"], alpha: ["0", "1"],
+    delta: { "q0,0": ["q0"], "q0,1": ["q0", "q1"], "q1,0": ["q2"], "q1,1": ["q2"], "q2,0": ["q3"], "q2,1": ["q3"] },
+    note: "NFA فيها 4 states بس، لكن الـ DFA محتاجة 2^3 = 8 states: ده الـ blow-up اللي اتكلمنا عنه في Lecture 03." },
+  "already deterministic": { start: "a", acc: ["b"], alpha: ["x"],
+    delta: { "a,x": ["b"], "b,x": ["a"] },
+    note: "الـ NFA دي أصلاً DFA، فمفيش singularities ومفيش حاجة تتصلّح: أحسن حالة للـ QSC." }
+};
+
+const keyOf = ext => [...ext].sort().join(",");
+
+// Run QSC on the example and record a snapshot of the graph after every repair.
+function buildSnapshots(ex) {
+  const out = {};
+  const states = new Set([ex.start, ...ex.acc]);
+  for (const k in ex.delta) { states.add(k.split(",")[0]); ex.delta[k].forEach(t => states.add(t)); }
+  states.forEach(q => out[q] = { ext: [q], edges: {} });
+  for (const k in ex.delta) { const [q, a] = k.split(","); out[q].edges[a] = [...ex.delta[k]]; }
+  const accSet = new Set(ex.acc), snaps = [];
+
+  function levels() {                       // BFS levels of the reachable states
+    const lvl = { [ex.start]: 0 }, todo = [ex.start];
+    for (let i = 0; i < todo.length; i++) {
+      const s = todo[i];
+      for (const a in out[s].edges) for (const t of out[s].edges[a])
+        if (!(t in lvl)) { lvl[t] = lvl[s] + 1; todo.push(t); }
+    }
+    return lvl;
+  }
+  function singularities(lvl) {             // pairs (state, symbol) with several targets
+    const list = [];
+    for (const s in lvl) for (const a in out[s].edges)
+      if (out[s].edges[a].length > 1) list.push([lvl[s], s, a]);
+    return list.sort((x, y) => x[0] - y[0] || (x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0) || (x[2] < y[2] ? -1 : 1));
+  }
+  function snap(desc, extra) {
+    const lvl = levels(), sing = singularities(lvl);
+    const nodes = Object.keys(lvl).map(k => ({ key: k, ext: out[k].ext, level: lvl[k], acc: out[k].ext.some(q => accSet.has(q)) }));
+    const edges = [];
+    for (const k in lvl) for (const a in out[k].edges) for (const t of out[k].edges[a]) edges.push({ from: k, to: t, label: a });
+    snaps.push(Object.assign({ nodes, edges, desc, red: sing.map(x => [x[1], x[2]]), left: sing.length }, extra));
+  }
+
+  const first = singularities(levels());
+  snap(first.length
+    ? `ده الـ NFA الأصلي. كل state اسمها هو الـ extension بتاعها (مجموعة الـ NFA states اللي بتمثلها): <code>{q}</code>. فيه <b>${first.length}</b> singularity (باللون الأحمر): state عندها أكتر من transition بنفس الرمز. ${ex.note}`
+    : `ده الـ NFA الأصلي. مفيش أي state عندها أكتر من transition بنفس الرمز، يعني مفيش singularities. ${ex.note}`);
+
+  while (true) {
+    const lvl = levels(), sing = singularities(lvl);
+    if (!sing.length) break;
+    const [, s, a] = sing[0];               // closest to the start first
+    const T = out[s].edges[a];
+    const union = [...new Set(T.flatMap(t => out[t].ext))].sort();
+    const nk = keyOf(union), created = !(nk in out);
+    if (created) {
+      out[nk] = { ext: union, edges: {} };
+      for (const t of T) for (const b in out[t].edges) {
+        out[nk].edges[b] = [...new Set([...(out[nk].edges[b] || []), ...out[t].edges[b]])];
+      }
+    }
+    out[s].edges[a] = [nk];
+    const fmt = ext => "{" + ext.join(",") + "}";
+    snap(`نصلّح الـ singularity <code>(${fmt(out[s].ext)}, ${a})</code>: الـ transitions بالرمز <b>${a}</b> بتروح لـ ${T.map(t => "<code>" + fmt(out[t].ext) + "</code>").join(" و ")}. ` +
+      `ندمجهم في state واحدة extension بتاعها هي الاتحاد <code>${fmt(union)}</code> ` +
+      (created ? "(<b>اتعملت جديدة</b>، وخدت كل transitions الـ states المدموجة)." : "(<b>موجودة أصلاً</b> فنستخدمها تاني)."),
+      { green: [s, a], newKey: created ? nk : null });
+  }
+  const last = snaps[snaps.length - 1];
+  last.desc += (snaps.length > 1 ? "<br>" : " ") + `<b>مفيش singularities تانية: الـ NFA بقت DFA.</b> عدد الـ states = ${last.nodes.length}، وعدد الإصلاحات = ${snaps.length - 1}. الـ Subset Construction الكلاسيكي هيدّي نفس الـ DFA.`;
+  last.final = true;
+  return { snaps, out, accSet };
+}
+
+// ------------------------------------------------------------------ drawing
+const NS = "http://www.w3.org/2000/svg";
+function el(name, attrs, parent, text) {
+  const e = document.createElementNS(NS, name);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text !== undefined) e.textContent = text;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+function draw(snap, startKey) {
+  const svg = document.getElementById("svg");
+  svg.innerHTML = "";
+  const maxLevel = Math.max(...snap.nodes.map(n => n.level));
+  const groups = {};
+  snap.nodes.forEach(n => (groups[n.level] = groups[n.level] || []).push(n));
+  Object.values(groups).forEach(g => g.sort((a, b) => (a.key < b.key ? -1 : 1)));
+  const maxGroup = Math.max(...Object.values(groups).map(g => g.length));
+  const W = Math.max(900, 120 + maxLevel * 200), H = Math.max(300, maxGroup * 80 + 60);
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("width", W); svg.setAttribute("height", H);
+
+  const defs = el("defs", {}, svg);
+  [["n", "#5b6b80"], ["r", "#d1495b"], ["g", "#2e9e6b"]].forEach(([id, col]) => {
+    const m = el("marker", { id: "arrow" + id, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }, defs);
+    el("path", { d: "M0,0 L10,5 L0,10 z", fill: col }, m);
+  });
+
+  // positions + box sizes (wider box for longer names)
+  const pos = {};
+  for (const lv in groups) groups[lv].forEach((n, i) => {
+    const label = n.ext.join(",");
+    pos[n.key] = { x: 70 + n.level * 200, y: H / 2 + (i - (groups[lv].length - 1) / 2) * 80, hw: Math.max(26, label.length * 4.2 + 14), hh: 20, label, n };
+  });
+
+  // group parallel labels per (from,to)
+  const pairs = {};
+  snap.edges.forEach(e => { const k = e.from + "|" + e.to; (pairs[k] = pairs[k] || []).push(e.label); });
+  const isRed = (from, lab) => snap.red.some(r => r[0] === from && r[1] === lab);
+  const isGreen = (from, lab) => snap.green && snap.green[0] === from && snap.green[1] === lab;
+
+  for (const k in pairs) {
+    const [from, to] = k.split("|"), labels = pairs[k];
+    const red = labels.some(l => isRed(from, l)), green = labels.some(l => isGreen(from, l));
+    const col = green ? "#2e9e6b" : red ? "#d1495b" : "#5b6b80", mk = green ? "g" : red ? "r" : "n";
+    const p = pos[from], q = pos[to];
+    const text = labels.sort().join(",");
+    const lab = (x, y) => { el("rect", { x: x - 4 - text.length * 3.5, y: y - 10, width: 8 + text.length * 7, height: 17, fill: "#fff", opacity: .9 }, svg);
+                            el("text", { x, y: y + 4, "text-anchor": "middle", "font-size": 14, "font-weight": 700, fill: col }, svg, text); };
+    if (from === to) {                      // self loop above the node
+      const x = p.x, y = p.y - p.hh;
+      el("path", { d: `M ${x - 14} ${y} C ${x - 36} ${y - 46}, ${x + 36} ${y - 46}, ${x + 14} ${y}`, fill: "none", stroke: col, "stroke-width": green || red ? 2.6 : 1.8, "marker-end": `url(#arrow${mk})` }, svg);
+      lab(x, y - 40);
+      continue;
+    }
+    const dx = q.x - p.x, dy = q.y - p.y;
+    const clip = (c, ddx, ddy) => { const t = Math.min(c.hw / Math.abs(ddx || 1e-9), c.hh / Math.abs(ddy || 1e-9)); return [c.x + ddx * t, c.y + ddy * t]; };
+    const back = pairs[to + "|" + from] ? 1 : 0;          // opposite edge exists: curve both
+    const len = Math.hypot(dx, dy), nx = -dy / len, ny = dx / len, bend = back ? 32 : (Math.abs(dy) < 1 && Math.abs(dx) > 260 ? 30 : 0);
+    const cx = (p.x + q.x) / 2 + nx * bend, cy = (p.y + q.y) / 2 + ny * bend;
+    const [x1, y1] = clip(p, cx - p.x, cy - p.y), [x2, y2] = clip(q, cx - q.x, cy - q.y);
+    el("path", { d: `M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}`, fill: "none", stroke: col, "stroke-width": green || red ? 2.6 : 1.8, "marker-end": `url(#arrow${mk})` }, svg);
+    lab(0.25 * x1 + 0.5 * cx + 0.25 * x2, 0.25 * y1 + 0.5 * cy + 0.25 * y2);
+  }
+
+  // nodes
+  for (const key in pos) {
+    const p = pos[key], isNew = snap.newKey === key;
+    el("rect", { x: p.x - p.hw, y: p.y - p.hh, width: 2 * p.hw, height: 2 * p.hh, rx: 20, fill: isNew ? "#f2a541" : "#eaf3f8", stroke: "#1b2a41", "stroke-width": 2 }, svg);
+    if (p.n.acc) el("rect", { x: p.x - p.hw + 4, y: p.y - p.hh + 4, width: 2 * p.hw - 8, height: 2 * p.hh - 8, rx: 16, fill: "none", stroke: "#1b2a41", "stroke-width": 1.6 }, svg);
+    el("text", { x: p.x, y: p.y + 5, "text-anchor": "middle", "font-size": 14, fill: "#1b2a41" }, svg, p.label);
+  }
+  // start arrow
+  const s = pos[startKey];
+  el("path", { d: `M ${s.x - s.hw - 36} ${s.y} L ${s.x - s.hw - 2} ${s.y}`, stroke: "#1b2a41", "stroke-width": 2.4, "marker-end": "url(#arrown)" }, svg);
+  el("text", { x: s.x - s.hw - 36, y: s.y - 8, "font-size": 12, fill: "#1b2a41" }, svg, "start");
+}
+
+// ------------------------------------------------------------------- the UI
+let cur = null, idx = 0, timer = null;
+const $ = id => document.getElementById(id);
+
+function show() {
+  const snap = cur.snaps[idx];
+  $("desc").innerHTML = snap.desc;
+  $("counter").textContent = `الخطوة ${idx} من ${cur.snaps.length - 1} · singularities متبقية: ${snap.left}`;
+  $("prev").disabled = idx === 0; $("next").disabled = idx === cur.snaps.length - 1;
+  draw(snap, cur.start);
+}
+function load(name) {
+  stop();
+  const ex = EXAMPLES[name];
+  cur = buildSnapshots(ex); cur.ex = ex; cur.start = ex.start; idx = 0;
+  $("result").textContent = ""; show();
+}
+function stop() { if (timer) { clearInterval(timer); timer = null; $("play").textContent = "تشغيل تلقائي"; } }
+
+$("prev").onclick = () => { stop(); if (idx > 0) { idx--; show(); } };
+$("next").onclick = () => { stop(); if (idx < cur.snaps.length - 1) { idx++; show(); } };
+$("play").onclick = () => {
+  if (timer) return stop();
+  if (idx === cur.snaps.length - 1) idx = 0;
+  $("play").textContent = "إيقاف"; show();
+  timer = setInterval(() => { if (idx < cur.snaps.length - 1) { idx++; show(); } else stop(); }, 1800);
+};
+
+// Test a word on the original NFA (active-state-set tracing) and on the final DFA.
+$("run").onclick = () => {
+  const w = $("word").value.trim(), ex = cur.ex;
+  let active = new Set([ex.start]);
+  for (const c of w) { const nxt = new Set(); active.forEach(q => (ex.delta[q + "," + c] || []).forEach(t => nxt.add(t))); active = nxt; }
+  const nfaOk = [...active].some(q => ex.acc.includes(q));
+  const final = cur.snaps[cur.snaps.length - 1], accKeys = new Set(final.nodes.filter(n => n.acc).map(n => n.key));
+  let s = cur.start, path = [s];
+  for (const c of w) { const e = final.edges.find(e => e.from === s && e.label === c); if (!e) { s = null; break; } s = e.to; path.push(s); }
+  const dfaOk = s !== null && accKeys.has(s);
+  $("result").innerHTML = `NFA active states: {${[...active].join(",")}} → <b>${nfaOk ? "accept" : "reject"}</b><br>` +
+    `DFA path: ${path.map(p => "{" + p + "}").join(" → ")}${s === null ? " → trap" : ""} → <b>${dfaOk ? "accept" : "reject"}</b>` +
+    (nfaOk === dfaOk ? " ✓ نفس النتيجة" : " ✗ اختلاف!");
+};
+
+Object.keys(EXAMPLES).forEach(n => { const o = document.createElement("option"); o.textContent = n; $("example").appendChild(o); });
+$("example").onchange = e => load(e.target.value);
+load(Object.keys(EXAMPLES)[0]);
+</script>
+</body>
+</html>

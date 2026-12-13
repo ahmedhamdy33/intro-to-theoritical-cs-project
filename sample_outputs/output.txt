@@ -1,0 +1,19 @@
+== ends in 01 (Lecture 03) ==
+QSC repairs:
+  (['q0'], '0') -> merge [['q0'], ['q1']] into ['q0', 'q1'] (create)
+  (['q0', 'q1'], '0') -> merge [['q0'], ['q1']] into ['q0', 'q1'] (reuse)
+  (['q0', 'q1'], '1') -> merge [['q2'], ['q0']] into ['q0', 'q2'] (create)
+DFA states: SC = 3  QSC = 3  same language: True 
+
+== (aba*|ba+)b with epsilon ==
+QSC repairs:
+  (['x1'], 'b') -> merge [['x2'], ['f0']] into ['f0', 'x2'] (create)
+  (['y1'], 'a') -> merge [['f0'], ['y2']] into ['f0', 'y2'] (create)
+  (['f0', 'x2'], 'a') -> merge [['x2'], ['f0']] into ['f0', 'x2'] (reuse)
+  (['f0', 'y2'], 'a') -> merge [['f0'], ['y2']] into ['f0', 'y2'] (reuse)
+DFA states: SC = 5  QSC = 5  same language: True 
+
+== bad family n=6 (7 NFA states -> 2^6 DFA states) ==
+QSC repairs: 95 (trace not printed)
+DFA states: SC = 64  QSC = 64  same language: True 
+
